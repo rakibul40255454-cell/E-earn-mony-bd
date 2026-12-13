@@ -1,0 +1,758 @@
+
+name: Build Online Business Platform BD APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+      - master
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Get source code
+        uses: actions/checkout@v4
+
+      - name: Install Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Create Flutter project
+        run: |
+          flutter create . \
+            --project-name online_business_platform_bd \
+            --org bd.onlinebusinessplatform \
+            --platforms android
+
+      - name: Add required package
+        run: |
+          flutter pub add url_launcher
+          flutter pub get
+
+      - name: Create application code
+        run: |
+          cat > lib/main.dart <<'EOF'
+          import 'package:flutter/material.dart';
+          import 'package:url_launcher/url_launcher.dart';
+
+          void main() {
+            runApp(const OnlineBusinessApp());
+          }
+
+          const green = Color(0xFF087F46);
+          const adminPhone = '8801818020427';
+
+          class OnlineBusinessApp extends StatelessWidget {
+            const OnlineBusinessApp({super.key});
+
+            @override
+            Widget build(BuildContext context) {
+              return MaterialApp(
+                debugShowCheckedModeBanner: false,
+                title: 'Online Business Platform BD',
+                theme: ThemeData(
+                  useMaterial3: true,
+                  colorScheme: ColorScheme.fromSeed(seedColor: green),
+                  scaffoldBackgroundColor: const Color(0xFFF5F8F5),
+                  appBarTheme: const AppBarTheme(
+                    backgroundColor: green,
+                    foregroundColor: Colors.white,
+                    centerTitle: true,
+                  ),
+                ),
+                home: const LoginPage(),
+              );
+            }
+          }
+
+          class LoginPage extends StatefulWidget {
+            const LoginPage({super.key});
+
+            @override
+            State<LoginPage> createState() => _LoginPageState();
+          }
+
+          class _LoginPageState extends State<LoginPage> {
+            final phone = TextEditingController();
+            final password = TextEditingController();
+
+            void login() {
+              final mobile = phone.text.trim();
+              final pass = password.text.trim();
+
+              if (mobile.length != 11 ||
+                  !mobile.startsWith('01') ||
+                  pass.length != 6 ||
+                  int.tryParse(pass) == null) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text(
+                      'সঠিক ১১ সংখ্যার মোবাইল ও ৬ সংখ্যার পাসওয়ার্ড দিন',
+                    ),
+                  ),
+                );
+                return;
+              }
+
+              Navigator.pushReplacement(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => const MainPage(),
+                ),
+              );
+            }
+
+            @override
+            void dispose() {
+              phone.dispose();
+              password.dispose();
+              super.dispose();
+            }
+
+            @override
+            Widget build(BuildContext context) {
+              return Scaffold(
+                body: SafeArea(
+                  child: Center(
+                    child: SingleChildScrollView(
+                      padding: const EdgeInsets.all(24),
+                      child: Column(
+                        children: [
+                          const Icon(
+                            Icons.storefront,
+                            size: 76,
+                            color: green,
+                          ),
+                          const SizedBox(height: 16),
+                          const Text(
+                            'Online Business Platform BD',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontSize: 23,
+                              fontWeight: FontWeight.bold,
+                              color: green,
+                            ),
+                          ),
+                          const Text('অনলাইন বিজনেস প্ল্যাটফর্ম বিডি'),
+                          const SizedBox(height: 32),
+                          TextField(
+                            controller: phone,
+                            keyboardType: TextInputType.phone,
+                            maxLength: 11,
+                            decoration: const InputDecoration(
+                              labelText: 'মোবাইল নম্বর',
+                              prefixIcon: Icon(Icons.phone),
+                              border: OutlineInputBorder(),
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                          TextField(
+                            controller: password,
+                            keyboardType: TextInputType.number,
+                            maxLength: 6,
+                            obscureText: true,
+                            decoration: const InputDecoration(
+                              labelText: '৬ সংখ্যার পাসওয়ার্ড',
+                              prefixIcon: Icon(Icons.lock),
+                              border: OutlineInputBorder(),
+                            ),
+                          ),
+                          SizedBox(
+                            width: double.infinity,
+                            child: ElevatedButton(
+                              onPressed: login,
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: green,
+                                foregroundColor: Colors.white,
+                                padding: const EdgeInsets.all(15),
+                              ),
+                              child: const Text('লগইন'),
+                            ),
+                          ),
+                          TextButton(
+                            onPressed: () => showInfo(
+                              context,
+                              'OTP লগইন',
+                              'OTP লগইন চালু করতে Firebase Authentication '
+                                  'কনফিগার করতে হবে।',
+                            ),
+                            child: const Text('OTP দিয়ে লগইন'),
+                          ),
+                          TextButton(
+                            onPressed: () => showInfo(
+                              context,
+                              'নতুন অ্যাকাউন্ট',
+                              'নিবন্ধন ও SMS OTP চালু করতে Firebase প্রয়োজন।',
+                            ),
+                            child: const Text('নতুন অ্যাকাউন্ট খুলুন'),
+                          ),
+                          const Text(
+                            'প্রাথমিক পরীক্ষার সংস্করণ: '
+                            'এখানে লগইনটি শুধু স্ক্রিনে প্রবেশের জন্য।',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: Colors.grey,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              );
+            }
+          }
+
+          void showInfo(
+            BuildContext context,
+            String title,
+            String message,
+          ) {
+            showDialog(
+              context: context,
+              builder: (_) => AlertDialog(
+                title: Text(title),
+                content: Text(message),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(context),
+                    child: const Text('ঠিক আছে'),
+                  ),
+                ],
+              ),
+            );
+          }
+
+          class MainPage extends StatefulWidget {
+            const MainPage({super.key});
+
+            @override
+            State<MainPage> createState() => _MainPageState();
+          }
+
+          class _MainPageState extends State<MainPage> {
+            int selected = 0;
+
+            final pages = const [
+              HomeTab(),
+              MarketTab(),
+              PackageTab(),
+              AccountTab(),
+            ];
+
+            @override
+            Widget build(BuildContext context) {
+              return Scaffold(
+                appBar: AppBar(
+                  title: const Text('Online Business Platform BD'),
+                ),
+                body: pages[selected],
+                bottomNavigationBar: NavigationBar(
+                  selectedIndex: selected,
+                  onDestinationSelected: (i) {
+                    setState(() => selected = i);
+                  },
+                  destinations: const [
+                    NavigationDestination(
+                      icon: Icon(Icons.home_outlined),
+                      label: 'হোম',
+                    ),
+                    NavigationDestination(
+                      icon: Icon(Icons.store),
+                      label: 'মার্কেট',
+                    ),
+                    NavigationDestination(
+                      icon: Icon(Icons.card_membership),
+                      label: 'প্যাকেজ',
+                    ),
+                    NavigationDestination(
+                      icon: Icon(Icons.person),
+                      label: 'অ্যাকাউন্ট',
+                    ),
+                  ],
+                ),
+              );
+            }
+          }
+
+          class HomeTab extends StatelessWidget {
+            const HomeTab({super.key});
+
+            @override
+            Widget build(BuildContext context) {
+              final items = [
+                ('Buy & Sell Marketplace', Icons.store, const MarketTab()),
+                ('ভিডিও ও রিলস', Icons.play_circle, const VideoTab()),
+                ('ফটো এডিটিং কাজ', Icons.photo_camera, const PhotoWorkTab()),
+                ('প্রোডাক্ট সেভিংস', Icons.savings, const SavingTab()),
+                ('ট্রাভেল সার্ভিস', Icons.flight, const TravelTab()),
+                ('রেফারেল', Icons.people, const ReferralTab()),
+                ('অ্যাডমিন প্যানেল', Icons.admin_panel_settings, const AdminTab()),
+                ('Help Line', Icons.support_agent, const HelpTab()),
+              ];
+
+              return ListView(
+                padding: const EdgeInsets.all(16),
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(20),
+                    decoration: BoxDecoration(
+                      color: green,
+                      borderRadius: BorderRadius.circular(18),
+                    ),
+                    child: const Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'স্বাগতম!',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 25,
+                          ),
+                        ),
+                        SizedBox(height: 8),
+                        Text(
+                          'আপনার অনলাইন ব্যবসার নতুন ঠিকানা।',
+                          style: TextStyle(color: Colors.white),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 18),
+                  const Text(
+                    'আমাদের সেবাসমূহ',
+                    style: TextStyle(
+                      fontSize: 19,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  GridView.builder(
+                    shrinkWrap: true,
+                    physics: const NeverScrollableScrollPhysics(),
+                    itemCount: items.length,
+                    gridDelegate:
+                        const SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: 2,
+                      crossAxisSpacing: 12,
+                      mainAxisSpacing: 12,
+                      childAspectRatio: 1.25,
+                    ),
+                    itemBuilder: (context, i) {
+                      final item = items[i];
+
+                      return InkWell(
+                        borderRadius: BorderRadius.circular(14),
+                        onTap: () {
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => item.$3,
+                            ),
+                          );
+                        },
+                        child: Container(
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(color: Colors.black12),
+                          ),
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Icon(
+                                item.$2,
+                                color: green,
+                                size: 34,
+                              ),
+                              const SizedBox(height: 9),
+                              Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 5,
+                                ),
+                                child: Text(
+                                  item.$1,
+                                  textAlign: TextAlign.center,
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ],
+              );
+            }
+          }
+
+          class MarketTab extends StatelessWidget {
+            const MarketTab({super.key});
+
+            @override
+            Widget build(BuildContext context) {
+              final categories = [
+                'পোশাক ও থ্রি-পিস',
+                'ঘরে তৈরি খাবার',
+                'মোবাইল ও এক্সেসরিজ',
+                'ইলেকট্রনিক্স',
+                'শিশুদের পণ্য',
+                'ঘর ও লাইফস্টাইল',
+                'ডিজিটাল সার্ভিস',
+              ];
+
+              return PageLayout(
+                title: 'Buy & Sell Marketplace',
+                children: [
+                  const Text(
+                    'পণ্য খুঁজুন বা নিজের পণ্য বিক্রির জন্য জমা দিন।',
+                  ),
+                  const SizedBox(height: 12),
+                  for (final category in categories)
+                    Card(
+                      child: ListTile(
+                        leading: const Icon(
+                          Icons.category,
+                          color: green,
+                        ),
+                        title: Text(category),
+                        trailing: const Icon(
+                          Icons.arrow_forward_ios,
+                          size: 16,
+                        ),
+                        onTap: () => showInfo(
+                          context,
+                          category,
+                          'পণ্য দেখতে ও অর্ডার করতে অনলাইন ডেটাবেস যুক্ত করতে হবে।',
+                        ),
+                      ),
+                    ),
+                  ElevatedButton.icon(
+                    onPressed: () => showInfo(
+                      context,
+                      'পণ্য আপলোড',
+                      'সক্রিয় প্যাকেজ এবং অ্যাডমিন অনুমোদনের ব্যবস্থা '
+                          'যুক্ত করতে হবে।',
+                    ),
+                    icon: const Icon(Icons.add),
+                    label: const Text('পণ্য আপলোড করুন'),
+                  ),
+                ],
+              );
+            }
+          }
+
+          class PackageTab extends StatelessWidget {
+            const PackageTab({super.key});
+
+            @override
+            Widget build(BuildContext context) {
+              final packages = [
+                ('১ মাস', '৳৫০০'),
+                ('৩ মাস', '৳১,৫০০'),
+                ('৬ মাস', '৳২,৫০০'),
+                ('১ বছর', '৳৫,৫০০'),
+              ];
+
+              return PageLayout(
+                title: 'সাবস্ক্রিপশন প্যাকেজ',
+                children: [
+                  const Text(
+                    'পণ্য আপলোডের জন্য একটি প্যাকেজ নির্বাচন করুন।',
+                  ),
+                  for (final package in packages)
+                    Card(
+                      child: ListTile(
+                        leading: const Icon(
+                          Icons.card_membership,
+                          color: green,
+                        ),
+                        title: Text(package.$1),
+                        subtitle: Text(package.$2),
+                        trailing: const Icon(Icons.arrow_forward),
+                        onTap: () => showInfo(
+                          context,
+                          'পেমেন্ট নির্দেশনা',
+                          'bKash Send Money: 01818020427\n'
+                              'শুধুমাত্র Send Money করুন। পেমেন্ট যাচাইয়ের '
+                              'জন্য Transaction ID অ্যাডমিনকে দিতে হবে।',
+                        ),
+                      ),
+                    ),
+                ],
+              );
+            }
+          }
+
+          class VideoTab extends StatelessWidget {
+            const VideoTab({super.key});
+
+            @override
+            Widget build(BuildContext context) {
+              return const PageLayout(
+                title: 'ভিডিও ও রিলস',
+                children: [
+                  Text('ভিডিও টাস্ক ও পুরস্কার ব্যবস্থা।'),
+                  Text(
+                    '৳৫০ দৈনিক আয় নিশ্চিত নয়। পুরস্কারের জন্য '
+                    'বিজ্ঞাপনদাতার অর্থায়ন ও যাচাইকৃত কাজ প্রয়োজন।',
+                  ),
+                ],
+              );
+            }
+          }
+
+          class PhotoWorkTab extends StatelessWidget {
+            const PhotoWorkTab({super.key});
+
+            @override
+            Widget build(BuildContext context) {
+              return const PageLayout(
+                title: 'ফটো এডিটিং কাজ',
+                children: [
+                  Text('ফটো এডিটিং কাজের তালিকা ও জমা দেওয়ার ব্যবস্থা।'),
+                  Text('কাজ যাচাই ও পেমেন্ট অ্যাডমিনের অনুমোদনের পর হবে।'),
+                ],
+              );
+            }
+          }
+
+          class SavingTab extends StatelessWidget {
+            const SavingTab({super.key});
+
+            @override
+            Widget build(BuildContext context) {
+              return const PageLayout(
+                title: 'Product Saving Plan',
+                children: [
+                  Text(
+                    'বাইক, মোবাইল, কসমেটিকস ও ইলেকট্রনিক্সের '
+                    'জন্য সঞ্চয় পরিকল্পনা।',
+                  ),
+                  Text(
+                    'বাস্তব অর্থ জমা নেওয়ার আগে নিয়ম, ফেরত ও '
+                    'পণ্য সরবরাহের ব্যবস্থা নির্ধারণ করতে হবে।',
+                  ),
+                ],
+              );
+            }
+          }
+
+          class TravelTab extends StatelessWidget {
+            const TravelTab({super.key});
+
+            @override
+            Widget build(BuildContext context) {
+              return PageLayout(
+                title: 'Travel Services',
+                children: [
+                  for (final service in [
+                    'International Flight',
+                    'Domestic Flight',
+                    'বাস ও গাড়ি ভাড়া',
+                    'অ্যাম্বুলেন্স',
+                    'ভ্রমণ টিকিট',
+                  ])
+                    Card(
+                      child: ListTile(
+                        leading: const Icon(
+                          Icons.flight,
+                          color: green,
+                        ),
+                        title: Text(service),
+                        trailing: const Icon(Icons.arrow_forward),
+                        onTap: () => openWhatsApp(
+                          'আমি $service সম্পর্কে জানতে চাই।',
+                        ),
+                      ),
+                    ),
+                ],
+              );
+            }
+          }
+
+          class ReferralTab extends StatelessWidget {
+            const ReferralTab({super.key});
+
+            @override
+            Widget build(BuildContext context) {
+              return const PageLayout(
+                title: 'Referral Program',
+                children: [
+                  Text(
+                    'প্রতি সফল ও যাচাইকৃত প্যাকেজ ক্রয়ে '
+                    'রেফারেল কমিশন ৳১৫০।',
+                  ),
+                  Text(
+                    'কমপক্ষে ৳১,০০০ অনুমোদিত কমিশন হলে '
+                    'উত্তোলনের আবেদন করা যাবে।',
+                  ),
+                  Text(
+                    'ভুয়া, বাতিল, ফেরত বা ডুপ্লিকেট ক্রয়ে '
+                    'কমিশন প্রযোজ্য নয়।',
+                  ),
+                  Text(
+                    'রেফারেল লিংক, QR ও উত্তোলন চালু করতে '
+                    'নিরাপদ ব্যাকএন্ড প্রয়োজন।',
+                  ),
+                ],
+              );
+            }
+          }
+
+          class AdminTab extends StatelessWidget {
+            const AdminTab({super.key});
+
+            @override
+            Widget build(BuildContext context) {
+              return const PageLayout(
+                title: 'Admin Dashboard',
+                children: [
+                  Text('অ্যাডমিন ব্যবস্থাপনা'),
+                  Text(
+                    'ব্যবহারকারী, বিক্রেতা, পণ্য, অর্ডার, প্যাকেজ, '
+                    'পেমেন্ট, রেফারেল ও উত্তোলন যাচাই।',
+                  ),
+                  Text(
+                    'এই স্ক্রিনটি নমুনা। প্রকৃত অ্যাডমিন প্রবেশাধিকার '
+                    'সার্ভার থেকে নিরাপদভাবে নিয়ন্ত্রণ করতে হবে।',
+                  ),
+                ],
+              );
+            }
+          }
+
+          class HelpTab extends StatelessWidget {
+            const HelpTab({super.key});
+
+            @override
+            Widget build(BuildContext context) {
+              return PageLayout(
+                title: 'Help Line',
+                children: [
+                  const Icon(
+                    Icons.support_agent,
+                    size: 65,
+                    color: green,
+                  ),
+                  const Text(
+                    'সরাসরি অ্যাডমিনের WhatsApp চ্যাটে যোগাযোগ করুন।',
+                    textAlign: TextAlign.center,
+                  ),
+                  ElevatedButton.icon(
+                    onPressed: () => openWhatsApp(
+                      'আসসালামু আলাইকুম, আমি Online Business Platform BD '
+                      'অ্যাপ থেকে সাহায্য চাই।',
+                    ),
+                    icon: const Icon(Icons.chat),
+                    label: const Text('WhatsApp-এ মেসেজ করুন'),
+                  ),
+                ],
+              );
+            }
+          }
+
+          class AccountTab extends StatelessWidget {
+            const AccountTab({super.key});
+
+            @override
+            Widget build(BuildContext context) {
+              return PageLayout(
+                title: 'আমার অ্যাকাউন্ট',
+                children: [
+                  const CircleAvatar(
+                    radius: 38,
+                    child: Icon(Icons.person, size: 42),
+                  ),
+                  const Text('ব্যবহারকারী'),
+                  const Text('অ্যাকাউন্টের তথ্য ও কার্যক্রম'),
+                  ElevatedButton(
+                    onPressed: () {
+                      Navigator.pushAndRemoveUntil(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => const LoginPage(),
+                        ),
+                        (route) => false,
+                      );
+                    },
+                    child: const Text('Logout'),
+                  ),
+                ],
+              );
+            }
+          }
+
+          class PageLayout extends StatelessWidget {
+            final String title;
+            final List<Widget> children;
+
+            const PageLayout({
+              super.key,
+              required this.title,
+              required this.children,
+            });
+
+            @override
+            Widget build(BuildContext context) {
+              return ListView(
+                padding: const EdgeInsets.all(18),
+                children: [
+                  Text(
+                    title,
+                    style: const TextStyle(
+                      fontSize: 22,
+                      fontWeight: FontWeight.bold,
+                      color: green,
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  ...children.map(
+                    (widget) => Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: widget,
+                    ),
+                  ),
+                ],
+              );
+            }
+          }
+
+          Future<void> openWhatsApp(String message) async {
+            final uri = Uri.parse(
+              'https://wa.me/$adminPhone'
+              '?text=${Uri.encodeComponent(message)}',
+            );
+
+            await launchUrl(
+              uri,
+              mode: LaunchMode.externalApplication,
+            );
+          }
+          EOF
+
+      - name: Check Dart code
+        run: |
+          flutter analyze
+
+      - name: Build APK
+        run: |
+          flutter build apk --release
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Online-Business-Platform-BD-APK
+          path: build/app/outputs/flutter-apk/app-release.apk
