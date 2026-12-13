@@ -1,0 +1,1083 @@
+name: Build Online Business Platform BD APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Get source code
+        uses: actions/checkout@v4
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Initialize Flutter project if missing
+        run: |
+          if [ ! -f "pubspec.yaml" ]; then
+            flutter create . --project-name online_business_platform_bd --org bd.onlinebusinessplatform --platforms android
+          fi
+
+      - name: Write pubspec.yaml
+        run: |
+          cat > pubspec.yaml <<'EOF'
+          name: online_business_platform_bd
+          description: Online Business Platform BD Flutter App
+          publish_to: 'none'
+          version: 1.0.0+1
+
+          environment:
+            sdk: '>=3.3.0 <4.0.0'
+
+          dependencies:
+            flutter:
+              sdk: flutter
+            firebase_core: ^3.6.0
+            firebase_auth: ^5.3.1
+            cloud_firestore: ^5.4.4
+            url_launcher: ^6.3.1
+
+          dev_dependencies:
+            flutter_test:
+              sdk: flutter
+            flutter_lints: ^4.0.0
+
+          flutter:
+            uses-material-design: true
+          EOF
+
+      - name: Ensure INTERNET permission in AndroidManifest
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          manifest = Path("android/app/src/main/AndroidManifest.xml")
+          if manifest.exists():
+              text = manifest.read_text(encoding="utf-8")
+              perm = '<uses-permission android:name="android.permission.INTERNET"/>'
+              if perm not in text:
+                  text = text.replace("<application", f'{perm}\n    <application', 1)
+                  manifest.write_text(text, encoding="utf-8")
+          PY
+
+      - name: Write application code
+        run: |
+          mkdir -p lib
+          cat > lib/main.dart <<'EOF'
+          import 'package:cloud_firestore/cloud_firestore.dart';
+          import 'package:firebase_auth/firebase_auth.dart';
+          import 'package:firebase_core/firebase_core.dart';
+          import 'package:flutter/material.dart';
+          import 'package:url_launcher/url_launcher.dart';
+
+          const green = Color(0xFF087F46);
+          const adminPhone = '8801818020427';
+          const bkashNumber = '01818020427';
+          const referralCommissionTk = 150;
+          const minWithdrawTk = 1000;
+
+          Future<void> main() async {
+            WidgetsFlutterBinding.ensureInitialized();
+            bool firebaseReady = false;
+            try {
+              await Firebase.initializeApp();
+              firebaseReady = true;
+            } catch (_) {
+              firebaseReady = false;
+            }
+            runApp(OnlineBusinessApp(firebaseReady: firebaseReady));
+          }
+
+          class OnlineBusinessApp extends StatelessWidget {
+            final bool firebaseReady;
+            const OnlineBusinessApp({super.key, required this.firebaseReady});
+
+            @override
+            Widget build(BuildContext context) {
+              return MaterialApp(
+                debugShowCheckedModeBanner: false,
+                title: 'Online Business Platform BD',
+                theme: ThemeData(
+                  useMaterial3: true,
+                  colorScheme: ColorScheme.fromSeed(seedColor: green),
+                  scaffoldBackgroundColor: const Color(0xFFF5F8F5),
+                  appBarTheme: const AppBarTheme(
+                    backgroundColor: green,
+                    foregroundColor: Colors.white,
+                    centerTitle: true,
+                  ),
+                ),
+                home: AuthGate(firebaseReady: firebaseReady),
+              );
+            }
+          }
+
+          class AuthGate extends StatelessWidget {
+            final bool firebaseReady;
+            const AuthGate({super.key, required this.firebaseReady});
+
+            @override
+            Widget build(BuildContext context) {
+              if (!firebaseReady) {
+                return const LoginPage(demoMode: true);
+              }
+              return StreamBuilder<User?>(
+                stream: FirebaseAuth.instance.authStateChanges(),
+                builder: (context, snapshot) {
+                  if (snapshot.connectionState == ConnectionState.waiting) {
+                    return const Scaffold(
+                      body: Center(child: CircularProgressIndicator()),
+                    );
+                  }
+                  if (snapshot.hasData && snapshot.data != null) {
+                    return MainPage(
+                      uid: snapshot.data!.uid,
+                      userPhone: snapshot.data!.phoneNumber ?? '',
+                      demoMode: false,
+                    );
+                  }
+                  return const LoginPage(demoMode: false);
+                },
+              );
+            }
+          }
+
+          class LoginPage extends StatefulWidget {
+            final bool demoMode;
+            const LoginPage({super.key, required this.demoMode});
+
+            @override
+            State<LoginPage> createState() => _LoginPageState();
+          }
+
+          class _LoginPageState extends State<LoginPage> {
+            final phoneController = TextEditingController();
+            final otpController = TextEditingController();
+            final referralInputController = TextEditingController();
+
+            String? verificationId;
+            bool codeSent = false;
+            bool loading = false;
+
+            String? normalizeBdPhone(String raw) {
+              final cleaned = raw.trim().replaceAll(RegExp(r'[^0-9]'), '');
+              if (cleaned.length == 11 && cleaned.startsWith('01')) {
+                return '+88$cleaned';
+              }
+              if (cleaned.length == 13 && cleaned.startsWith('8801')) {
+                return '+$cleaned';
+              }
+              if (cleaned.length == 14 && cleaned.startsWith('+8801')) {
+                return cleaned;
+              }
+              return null;
+            }
+
+            Future<void> sendOtp() async {
+              final e164 = normalizeBdPhone(phoneController.text);
+              if (e164 == null) {
+                showSnack('সঠিক ১১ সংখ্যার মোবাইল নম্বর দিন (যেমন: 01XXXXXXXXX)');
+                return;
+              }
+
+              if (widget.demoMode) {
+                Navigator.pushReplacement(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => MainPage(
+                      uid: 'demo_${e164.replaceAll('+', '')}',
+                      userPhone: e164,
+                      demoMode: true,
+                    ),
+                  ),
+                );
+                return;
+              }
+
+              setState(() => loading = true);
+              try {
+                await FirebaseAuth.instance.verifyPhoneNumber(
+                  phoneNumber: e164,
+                  timeout: const Duration(seconds: 60),
+                  verificationCompleted: (PhoneAuthCredential credential) async {
+                    await _signInWithCredential(credential, e164);
+                  },
+                  verificationFailed: (FirebaseAuthException e) {
+                    setState(() => loading = false);
+                    showSnack('OTP পাঠানো যায়নি: ${e.message ?? e.code}');
+                  },
+                  codeSent: (String verId, int? resendToken) {
+                    setState(() {
+                      verificationId = verId;
+                      codeSent = true;
+                      loading = false;
+                    });
+                    showSnack('আপনার ফোনে ৬ সংখ্যার OTP পাঠানো হয়েছে');
+                  },
+                  codeAutoRetrievalTimeout: (String verId) {
+                    verificationId = verId;
+                  },
+                );
+              } catch (e) {
+                setState(() => loading = false);
+                showSnack('ত্রুটি: $e');
+              }
+            }
+
+            Future<void> verifyOtpAndLogin() async {
+              final code = otpController.text.trim();
+              if (verificationId == null || code.length != 6) {
+                showSnack('সঠিক ৬ সংখ্যার OTP কোড দিন');
+                return;
+              }
+              final e164 = normalizeBdPhone(phoneController.text) ?? '';
+              setState(() => loading = true);
+              try {
+                final credential = PhoneAuthProvider.credential(
+                  verificationId: verificationId!,
+                  smsCode: code,
+                );
+                await _signInWithCredential(credential, e164);
+              } catch (e) {
+                setState(() => loading = false);
+                showSnack('OTP যাচাই ব্যর্থ হয়েছে: $e');
+              }
+            }
+
+            Future<void> _signInWithCredential(
+              PhoneAuthCredential credential,
+              String e164,
+            ) async {
+              final userCred =
+                  await FirebaseAuth.instance.signInWithCredential(credential);
+              final user = userCred.user;
+              if (user != null) {
+                final userRef =
+                    FirebaseFirestore.instance.collection('users').doc(user.uid);
+                final snap = await userRef.get();
+                if (!snap.exists) {
+                  await userRef.set({
+                    'uid': user.uid,
+                    'phone': user.phoneNumber ?? e164,
+                    'role': 'user',
+                    'referredBy': referralInputController.text.trim(),
+                    'pendingCommission': 0,
+                    'approvedCommission': 0,
+                    'createdAt': FieldValue.serverTimestamp(),
+                  });
+                }
+              }
+              if (mounted) setState(() => loading = false);
+            }
+
+            void showSnack(String msg) {
+              if (!mounted) return;
+              ScaffoldMessenger.of(context)
+                  .showSnackBar(SnackBar(content: Text(msg)));
+            }
+
+            @override
+            Widget build(BuildContext context) {
+              return Scaffold(
+                body: SafeArea(
+                  child: Center(
+                    child: SingleChildScrollView(
+                      padding: const EdgeInsets.all(24),
+                      child: Column(
+                        children: [
+                          const Icon(Icons.storefront, size: 76, color: green),
+                          const SizedBox(height: 14),
+                          const Text(
+                            'Online Business Platform BD',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontSize: 23,
+                              fontWeight: FontWeight.bold,
+                              color: green,
+                            ),
+                          ),
+                          const Text('অনলাইন বিজনেস প্ল্যাটফর্ম বিডি'),
+                          const SizedBox(height: 24),
+                          TextField(
+                            controller: phoneController,
+                            keyboardType: TextInputType.phone,
+                            maxLength: 11,
+                            decoration: const InputDecoration(
+                              labelText: 'মোবাইল নম্বর (01XXXXXXXXX)',
+                              prefixIcon: Icon(Icons.phone),
+                              border: OutlineInputBorder(),
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+                          if (!codeSent)
+                            TextField(
+                              controller: referralInputController,
+                              decoration: const InputDecoration(
+                                labelText: 'রেফারেল কোড / UID (ঐচ্ছিক)',
+                                prefixIcon: Icon(Icons.group_add),
+                                border: OutlineInputBorder(),
+                              ),
+                            ),
+                          if (codeSent) ...[
+                            const SizedBox(height: 10),
+                            TextField(
+                              controller: otpController,
+                              keyboardType: TextInputType.number,
+                              maxLength: 6,
+                              decoration: const InputDecoration(
+                                labelText: '৬ সংখ্যার OTP কোড',
+                                prefixIcon: Icon(Icons.sms),
+                                border: OutlineInputBorder(),
+                              ),
+                            ),
+                          ],
+                          const SizedBox(height: 16),
+                          SizedBox(
+                            width: double.infinity,
+                            child: ElevatedButton(
+                              onPressed: loading
+                                  ? null
+                                  : (codeSent ? verifyOtpAndLogin : sendOtp),
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: green,
+                                foregroundColor: Colors.white,
+                                padding: const EdgeInsets.all(15),
+                              ),
+                              child: loading
+                                  ? const SizedBox(
+                                      height: 20,
+                                      width: 20,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                        color: Colors.white,
+                                      ),
+                                    )
+                                  : Text(
+                                      widget.demoMode
+                                          ? 'প্রবেশ করুন (Firebase যুক্ত নয়)'
+                                          : (codeSent ? 'OTP যাচাই ও লগইন' : 'OTP পাঠান'),
+                                    ),
+                            ),
+                          ),
+                          const SizedBox(height: 14),
+                          Text(
+                            widget.demoMode
+                                ? 'নোট: google-services.json যুক্ত না থাকায় ডেমো মোড চলছে। লাইভ OTP ও ডেটাবেসের জন্য Firebase যুক্ত করুন।'
+                                : 'SMS OTP দিয়ে নিরাপদ লগইন ও অ্যাকাউন্ট তৈরি হবে।',
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(fontSize: 12, color: Colors.grey),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              );
+            }
+          }
+
+          void showInfo(BuildContext context, String title, String message) {
+            showDialog(
+              context: context,
+              builder: (_) => AlertDialog(
+                title: Text(title),
+                content: Text(message),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(context),
+                    child: const Text('ঠিক আছে'),
+                  ),
+                ],
+              ),
+            );
+          }
+
+          class MainPage extends StatefulWidget {
+            final String uid;
+            final String userPhone;
+            final bool demoMode;
+
+            const MainPage({
+              super.key,
+              required this.uid,
+              required this.userPhone,
+              required this.demoMode,
+            });
+
+            @override
+            State<MainPage> createState() => _MainPageState();
+          }
+
+          class _MainPageState extends State<MainPage> {
+            int selected = 0;
+
+            @override
+            Widget build(BuildContext context) {
+              final pages = [
+                HomeTab(uid: widget.uid, demoMode: widget.demoMode),
+                MarketTab(uid: widget.uid, demoMode: widget.demoMode),
+                PackageTab(uid: widget.uid, demoMode: widget.demoMode),
+                AccountTab(
+                  uid: widget.uid,
+                  phone: widget.userPhone,
+                  demoMode: widget.demoMode,
+                ),
+              ];
+
+              return Scaffold(
+                appBar: AppBar(
+                  title: const Text('Online Business Platform BD'),
+                ),
+                body: pages[selected],
+                bottomNavigationBar: NavigationBar(
+                  selectedIndex: selected,
+                  onDestinationSelected: (i) => setState(() => selected = i),
+                  destinations: const [
+                    NavigationDestination(icon: Icon(Icons.home_outlined), label: 'হোম'),
+                    NavigationDestination(icon: Icon(Icons.store), label: 'মার্কেট'),
+                    NavigationDestination(icon: Icon(Icons.card_membership), label: 'প্যাকেজ'),
+                    NavigationDestination(icon: Icon(Icons.person), label: 'অ্যাকাউন্ট'),
+                  ],
+                ),
+              );
+            }
+          }
+
+          class HomeTab extends StatelessWidget {
+            final String uid;
+            final bool demoMode;
+            const HomeTab({super.key, required this.uid, required this.demoMode});
+
+            @override
+            Widget build(BuildContext context) {
+              final items = [
+                ('Buy & Sell Marketplace', Icons.store, MarketTab(uid: uid, demoMode: demoMode)),
+                ('ভিডিও ও রিলস', Icons.play_circle, const VideoTab()),
+                ('ফটো এডিটিং কাজ', Icons.photo_camera, const PhotoWorkTab()),
+                ('প্রোডাক্ট সেভিংস', Icons.savings, const SavingTab()),
+                ('ট্রাভেল সার্ভিস', Icons.flight, const TravelTab()),
+                ('রেফারেল', Icons.people, ReferralTab(uid: uid, demoMode: demoMode)),
+                ('অ্যাডমিন প্যানেল', Icons.admin_panel_settings, AdminTab(demoMode: demoMode)),
+                ('Help Line', Icons.support_agent, const HelpTab()),
+              ];
+
+              return ListView(
+                padding: const EdgeInsets.all(16),
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(20),
+                    decoration: BoxDecoration(
+                      color: green,
+                      borderRadius: BorderRadius.circular(18),
+                    ),
+                    child: const Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('স্বাগতম!', style: TextStyle(color: Colors.white, fontSize: 25)),
+                        SizedBox(height: 8),
+                        Text('আপনার অনলাইন ব্যবসার নতুন ঠিকানা।', style: TextStyle(color: Colors.white)),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 18),
+                  const Text('আমাদের সেবাসমূহ', style: TextStyle(fontSize: 19, fontWeight: FontWeight.bold)),
+                  const SizedBox(height: 10),
+                  GridView.builder(
+                    shrinkWrap: true,
+                    physics: const NeverScrollableScrollPhysics(),
+                    itemCount: items.length,
+                    gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: 2,
+                      crossAxisSpacing: 12,
+                      mainAxisSpacing: 12,
+                      childAspectRatio: 1.25,
+                    ),
+                    itemBuilder: (context, i) {
+                      final item = items[i];
+                      return InkWell(
+                        borderRadius: BorderRadius.circular(14),
+                        onTap: () => Navigator.push(
+                          context,
+                          MaterialPageRoute(builder: (_) => Scaffold(appBar: AppBar(title: Text(item.$1)), body: item.$3)),
+                        ),
+                        child: Container(
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(color: Colors.black12),
+                          ),
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Icon(item.$2, color: green, size: 34),
+                              const SizedBox(height: 9),
+                              Padding(
+                                padding: const EdgeInsets.symmetric(horizontal: 5),
+                                child: Text(item.$1, textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.w600)),
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ],
+              );
+            }
+          }
+
+          class MarketTab extends StatefulWidget {
+            final String uid;
+            final bool demoMode;
+            const MarketTab({super.key, required this.uid, required this.demoMode});
+
+            @override
+            State<MarketTab> createState() => _MarketTabState();
+          }
+
+          class _MarketTabState extends State<MarketTab> {
+            String? selectedCategory;
+            final titleCtrl = TextEditingController();
+            final priceCtrl = TextEditingController();
+
+            final categories = const [
+              'পোশাক ও থ্রি-পিস',
+              'ঘরে তৈরি খাবার',
+              'মোবাইল ও এক্সেসরিজ',
+              'ইলেকট্রনিক্স',
+              'শিশুদের পণ্য',
+              'ঘর ও লাইফস্টাইল',
+              'ডিজিটাল সার্ভিস',
+            ];
+
+            Future<void> _openAddProductDialog() async {
+              titleCtrl.clear();
+              priceCtrl.clear();
+              String cat = selectedCategory ?? categories.first;
+              await showDialog(
+                context: context,
+                builder: (ctx) => AlertDialog(
+                  title: const Text('পণ্য জমা দিন (অনুমোদন সাপেক্ষে)'),
+                  content: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      DropdownButtonFormField<String>(
+                        value: cat,
+                        items: categories
+                            .map((c) => DropdownMenuItem(value: c, child: Text(c)))
+                            .toList(),
+                        onChanged: (v) => cat = v ?? categories.first,
+                        decoration: const InputDecoration(labelText: 'ক্যাটাগরি'),
+                      ),
+                      TextField(
+                        controller: titleCtrl,
+                        decoration: const InputDecoration(labelText: 'পণ্যের নাম'),
+                      ),
+                      TextField(
+                        controller: priceCtrl,
+                        keyboardType: TextInputType.number,
+                        decoration: const InputDecoration(labelText: 'মূল্য (৳)'),
+                      ),
+                    ],
+                  ),
+                  actions: [
+                    TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('বাতিল')),
+                    ElevatedButton(
+                      onPressed: () async {
+                        final name = titleCtrl.text.trim();
+                        final price = int.tryParse(priceCtrl.text.trim()) ?? 0;
+                        if (name.isEmpty || price <= 0) return;
+                        if (!widget.demoMode) {
+                          await FirebaseFirestore.instance.collection('products').add({
+                            'title': name,
+                            'category': cat,
+                            'price': price,
+                            'sellerUid': widget.uid,
+                            'status': 'pending',
+                            'createdAt': FieldValue.serverTimestamp(),
+                          });
+                        }
+                        if (ctx.mounted) Navigator.pop(ctx);
+                        if (mounted) {
+                          showInfo(
+                            context,
+                            'জমা হয়েছে',
+                            'আপনার পণ্যটি পর্যালোচনার জন্য পাঠানো হয়েছে। অনুমোদনের পর মার্কেটে দেখা যাবে।',
+                          );
+                        }
+                      },
+                      child: const Text('জমা দিন'),
+                    ),
+                  ],
+                ),
+              );
+            }
+
+            @override
+            Widget build(BuildContext context) {
+              return PageLayout(
+                title: 'Buy & Sell Marketplace',
+                children: [
+                  const Text('ক্যাটাগরি অনুযায়ী অনুমোদিত পণ্য দেখুন বা নিজের পণ্য জমা দিন।'),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      ChoiceChip(
+                        label: const Text('সব'),
+                        selected: selectedCategory == null,
+                        onSelected: (_) => setState(() => selectedCategory = null),
+                      ),
+                      for (final c in categories)
+                        ChoiceChip(
+                          label: Text(c),
+                          selected: selectedCategory == c,
+                          onSelected: (_) => setState(() => selectedCategory = c),
+                        ),
+                    ],
+                  ),
+                  ElevatedButton.icon(
+                    onPressed: _openAddProductDialog,
+                    icon: const Icon(Icons.add),
+                    label: const Text('পণ্য আপলোড করুন'),
+                  ),
+                  if (widget.demoMode)
+                    const Card(
+                      child: ListTile(
+                        leading: Icon(Icons.info_outline, color: green),
+                        title: Text('ডেমো ক্যাটালগ'),
+                        subtitle: Text('Firebase Firestore যুক্ত করলে রিয়েল-টাইম পণ্য ও অর্ডার যুক্ত হবে।'),
+                      ),
+                    )
+                  else
+                    StreamBuilder<QuerySnapshot>>(
+                      stream: FirebaseFirestore.instance
+                          .collection('products')
+                          .where('status', isEqualTo: 'approved')
+                          .snapshots(),
+                      builder: (context, snap) {
+                        if (!snap.hasData) {
+                          return const Center(child: CircularProgressIndicator());
+                        }
+                        final docs = snap.data!.docs.where((d) {
+                          if (selectedCategory == null) return true;
+                          return d.data()['category'] == selectedCategory;
+                        }).toList();
+                        if (docs.isEmpty) {
+                          return const Text('এই ক্যাটাগরিতে এখনো অনুমোদিত কোনো পণ্য নেই।');
+                        }
+                        return Column(
+                          children: docs.map((d) {
+                            final data = d.data();
+                            return Card(
+                              child: ListTile(
+                                leading: const Icon(Icons.shopping_bag, color: green),
+                                title: Text(data['title'] ?? ''),
+                                subtitle: Text('${data['category'] ?? ''} • ৳${data['price'] ?? 0}'),
+                                trailing: ElevatedButton(
+                                  onPressed: () async {
+                                    await FirebaseFirestore.instance.collection('orders').add({
+                                      'productId': d.id,
+                                      'productTitle': data['title'],
+                                      'price': data['price'],
+                                      'buyerUid': widget.uid,
+                                      'status': 'pending',
+                                      'createdAt': FieldValue.serverTimestamp(),
+                                    });
+                                    if (context.mounted) {
+                                      showInfo(context, 'অর্ডার গৃহীত', 'আপনার অর্ডার রিকোয়েস্ট রেকর্ড করা হয়েছে।');
+                                    }
+                                  },
+                                  child: const Text('অর্ডার'),
+                                ),
+                              ),
+                            );
+                          }).toList(),
+                        );
+                      },
+                    ),
+                ],
+              );
+            }
+          }
+
+          class PackageTab extends StatelessWidget {
+            final String uid;
+            final bool demoMode;
+            const PackageTab({super.key, required this.uid, required this.demoMode});
+
+            Future<void> _submitPaymentDialog(BuildContext context, String pkgName, int amount) async {
+              final trxCtrl = TextEditingController();
+              final senderCtrl = TextEditingController();
+              await showDialog(
+                context: context,
+                builder: (ctx) => AlertDialog(
+                  title: Text('$pkgName প্যাকেজ (৳$amount)'),
+                  content: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text('bKash Send Money: $bkashNumber\nশুধুমাত্র Send Money করুন এবং নিচে Transaction ID দিন।'),
+                      const SizedBox(height: 10),
+                      TextField(
+                        controller: senderCtrl,
+                        keyboardType: TextInputType.phone,
+                        decoration: const InputDecoration(labelText: 'যে নম্বর থেকে পাঠিয়েছেন'),
+                      ),
+                      TextField(
+                        controller: trxCtrl,
+                        decoration: const InputDecoration(labelText: 'bKash Transaction ID (TrxID)'),
+                      ),
+                    ],
+                  ),
+                  actions: [
+                    TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('বাতিল')),
+                    ElevatedButton(
+                      onPressed: () async {
+                        final trx = trxCtrl.text.trim();
+                        final sender = senderCtrl.text.trim();
+                        if (trx.isEmpty || sender.isEmpty) return;
+                        if (!demoMode) {
+                          await FirebaseFirestore.instance.collection('package_requests').add({
+                            'uid': uid,
+                            'packageName': pkgName,
+                            'amount': amount,
+                            'senderPhone': sender,
+                            'trxId': trx,
+                            'status': 'pending',
+                            'createdAt': FieldValue.serverTimestamp(),
+                          });
+                        }
+                        if (ctx.mounted) Navigator.pop(ctx);
+                        if (context.mounted) {
+                          showInfo(
+                            context,
+                            'রিকোয়েস্ট জমা হয়েছে',
+                            'আপনার TrxID ($trx) যাচাইয়ের জন্য পাঠানো হয়েছে। অ্যাডমিন অনুমোদনের পর প্যাকেজ সক্রিয় হবে।',
+                          );
+                        }
+                      },
+                      child: const Text('জমা দিন'),
+                    ),
+                  ],
+                ),
+              );
+            }
+
+            @override
+            Widget build(BuildContext context) {
+              final packages = [
+                ('১ মাস', 500, '৳৫০০'),
+                ('৩ মাস', 1500, '৳১,৫০০'),
+                ('৬ মাস', 2500, '৳২,৫০০'),
+                ('১ বছর', 5500, '৳৫,৫০০'),
+              ];
+              return PageLayout(
+                title: 'সাবস্ক্রিপশন প্যাকেজ',
+                children: [
+                  const Text('প্যাকেজ নির্বাচন করে bKash Send Money এবং Transaction ID জমা দিন।'),
+                  for (final p in packages)
+                    Card(
+                      child: ListTile(
+                        leading: const Icon(Icons.card_membership, color: green),
+                        title: Text(p.$1),
+                        subtitle: Text(p.$3),
+                        trailing: const Icon(Icons.arrow_forward),
+                        onTap: () => _submitPaymentDialog(context, p.$1, p.$2),
+                      ),
+                    ),
+                ],
+              );
+            }
+          }
+
+          class VideoTab extends StatelessWidget {
+            const VideoTab({super.key});
+            @override
+            Widget build(BuildContext context) => const PageLayout(
+              title: 'ভিডিও ও রিলস',
+              children: [
+                Text('ভিডিও টাস্ক ও পুরস্কার ব্যবস্থা।'),
+                Text('৳৫০ দৈনিক আয় নিশ্চিত নয়। পুরস্কারের জন্য বিজ্ঞাপনদাতার অর্থায়ন ও যাচাইকৃত কাজ প্রয়োজন।'),
+              ],
+            );
+          }
+
+          class PhotoWorkTab extends StatelessWidget {
+            const PhotoWorkTab({super.key});
+            @override
+            Widget build(BuildContext context) => const PageLayout(
+              title: 'ফটো এডিটিং কাজ',
+              children: [
+                Text('ফটো এডিটিং কাজের তালিকা ও জমা দেওয়ার ব্যবস্থা।'),
+                Text('কাজ যাচাই ও পেমেন্ট অ্যাডমিনের অনুমোদনের পর হবে।'),
+              ],
+            );
+          }
+
+          class SavingTab extends StatelessWidget {
+            const SavingTab({super.key});
+            @override
+            Widget build(BuildContext context) => const PageLayout(
+              title: 'Product Saving Plan',
+              children: [
+                Text('বাইক, মোবাইল, কসমেটিকস ও ইলেকট্রনিক্সের জন্য সঞ্চয় পরিকল্পনা।'),
+                Text('বাস্তব অর্থ জমা নেওয়ার আগে নিয়ম, ফেরত ও পণ্য সরবরাহের ব্যবস্থা নির্ধারণ করতে হবে।'),
+              ],
+            );
+          }
+
+          class TravelTab extends StatelessWidget {
+            const TravelTab({super.key});
+            @override
+            Widget build(BuildContext context) => PageLayout(
+              title: 'Travel Services',
+              children: [
+                for (final s in [
+                  'International Flight',
+                  'Domestic Flight',
+                  'বাস ও গাড়ি ভাড়া',
+                  'অ্যাম্বুলেন্স',
+                  'ভ্রমণ টিকিট',
+                ])
+                  Card(
+                    child: ListTile(
+                      leading: const Icon(Icons.flight, color: green),
+                      title: Text(s),
+                      trailing: const Icon(Icons.arrow_forward),
+                      onTap: () => openWhatsApp('আমি $s সম্পর্কে জানতে চাই।'),
+                    ),
+                  ),
+              ],
+            );
+          }
+
+          class ReferralTab extends StatelessWidget {
+            final String uid;
+            final bool demoMode;
+            const ReferralTab({super.key, required this.uid, required this.demoMode});
+
+            @override
+            Widget build(BuildContext context) {
+              return PageLayout(
+                title: 'Referral Program',
+                children: [
+                  SelectableText('আপনার রেফারেল কোড / UID: $uid'),
+                  const Text('প্রতি সফল ও যাচাইকৃত প্যাকেজ ক্রয়ে রেফারেল কমিশন ৳$referralCommissionTk।'),
+                  const Text('কমপক্ষে ৳$minWithdrawTk অনুমোদিত কমিশন হলে উত্তোলনের আবেদন করা যাবে।'),
+                  const Text('ভুয়া, বাতিল, ফেরত বা ডুপ্লিকেট ক্রয়ে কমিশন প্রযোজ্য নয়।'),
+                  if (!demoMode)
+                    StreamBuilder<DocumentSnapshot>>(
+                      stream: FirebaseFirestore.instance.collection('users').doc(uid).snapshots(),
+                      builder: (context, snap) {
+                        final data = snap.data?.data() ?? {};
+                        final approved = (data['approvedCommission'] ?? 0) as num;
+                        final pending = (data['pendingCommission'] ?? 0) as num;
+                        return Card(
+                          child: ListTile(
+                            title: Text('অনুমোদিত কমিশন: ৳$approved | পেন্ডিং: ৳$pending'),
+                            subtitle: ElevatedButton(
+                              onPressed: approved >= minWithdrawTk
+                                  ? () async {
+                                      await FirebaseFirestore.instance.collection('withdraw_requests').add({
+                                        'uid': uid,
+                                        'amount': approved,
+                                        'status': 'pending',
+                                        'createdAt': FieldValue.serverTimestamp(),
+                                      });
+                                      if (context.mounted) {
+                                        showInfo(context, 'উত্তোলন রিকোয়েস্ট', 'আপনার উত্তোলনের আবেদন জমা হয়েছে।');
+                                      }
+                                    }
+                                  : null,
+                              child: Text(
+                                approved >= minWithdrawTk
+                                    ? 'উত্তোলনের আবেদন করুন'
+                                    : 'উত্তোলনের জন্য কমপক্ষে ৳$minWithdrawTk প্রয়োজন',
+                              ),
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                ],
+              );
+            }
+          }
+
+          class AdminTab extends StatelessWidget {
+            final bool demoMode;
+            const AdminTab({super.key, required this.demoMode});
+
+            @override
+            Widget build(BuildContext context) {
+              if (demoMode) {
+                return const PageLayout(
+                  title: 'Admin Dashboard',
+                  children: [
+                    Text('Firebase যুক্ত করলে এখান থেকে পেন্ডিং প্যাকেজ ও পণ্য অনুমোদন করা যাবে।'),
+                    Text('নিরাপত্তার জন্য Firestore Security Rules-এ role == "admin" যাচাই বাধ্যতামূলক।'),
+                  ],
+                );
+              }
+              return PageLayout(
+                title: 'Admin Dashboard (পেন্ডিং প্যাকেজ)',
+                children: [
+                  StreamBuilder<QuerySnapshot>>(
+                    stream: FirebaseFirestore.instance
+                        .collection('package_requests')
+                        .where('status', isEqualTo: 'pending')
+                        .snapshots(),
+                    builder: (context, snap) {
+                      if (!snap.hasData) return const Center(child: CircularProgressIndicator());
+                      final docs = snap.data!.docs;
+                      if (docs.isEmpty) return const Text('কোনো পেন্ডিং প্যাকেজ রিকোয়েস্ট নেই।');
+                      return Column(
+                        children: docs.map((d) {
+                          final data = d.data();
+                          return Card(
+                            child: ListTile(
+                              title: Text('${data['packageName']} • ৳${data['amount']}'),
+                              subtitle: Text('TrxID: ${data['trxId']} | ফোন: ${data['senderPhone']}'),
+                              trailing: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  IconButton(
+                                    icon: const Icon(Icons.check_circle, color: green),
+                                    onPressed: () async {
+                                      await d.reference.update({'status': 'approved'});
+                                      final buyerUid = data['uid'] as String?;
+                                      if (buyerUid != null && buyerUid.isNotEmpty) {
+                                        final buyerSnap = await FirebaseFirestore.instance
+                                            .collection('users')
+                                            .doc(buyerUid)
+                                            .get();
+                                        final refCode = (buyerSnap.data()?['referredBy'] ?? '').toString().trim();
+                                        if (refCode.isNotEmpty) {
+                                          await FirebaseFirestore.instance
+                                              .collection('users')
+                                              .doc(refCode)
+                                              .set({
+                                            'approvedCommission': FieldValue.increment(referralCommissionTk),
+                                          }, SetOptions(merge: true));
+                                        }
+                                      }
+                                    },
+                                  ),
+                                  IconButton(
+                                    icon: const Icon(Icons.cancel, color: Colors.red),
+                                    onPressed: () => d.reference.update({'status': 'rejected'}),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          );
+                        }).toList(),
+                      );
+                    },
+                  ),
+                ],
+              );
+            }
+          }
+
+          class HelpTab extends StatelessWidget {
+            const HelpTab({super.key});
+            @override
+            Widget build(BuildContext context) => PageLayout(
+              title: 'Help Line',
+              children: [
+                const Icon(Icons.support_agent, size: 65, color: green),
+                const Text('সরাসরি অ্যাডমিনের WhatsApp চ্যাটে যোগাযোগ করুন।', textAlign: TextAlign.center),
+                ElevatedButton.icon(
+                  onPressed: () => openWhatsApp('আসসালামু আলাইকুম, আমি Online Business Platform BD অ্যাপ থেকে সাহায্য চাই।'),
+                  icon: const Icon(Icons.chat),
+                  label: const Text('WhatsApp-এ মেসেজ করুন'),
+                ),
+              ],
+            );
+          }
+
+          class AccountTab extends StatelessWidget {
+            final String uid;
+            final String phone;
+            final bool demoMode;
+            const AccountTab({
+              super.key,
+              required this.uid,
+              required this.phone,
+              required this.demoMode,
+            });
+
+            @override
+            Widget build(BuildContext context) => PageLayout(
+              title: 'আমার অ্যাকাউন্ট',
+              children: [
+                const CircleAvatar(radius: 38, child: Icon(Icons.person, size: 42)),
+                Text('নম্বর: ${phone.isEmpty ? 'অজানা' : phone}'),
+                SelectableText('UID: $uid'),
+                ElevatedButton(
+                  onPressed: () async {
+                    if (!demoMode) {
+                      await FirebaseAuth.instance.signOut();
+                    }
+                    if (context.mounted) {
+                      Navigator.pushAndRemoveUntil(
+                        context,
+                        MaterialPageRoute(builder: (_) => LoginPage(demoMode: demoMode)),
+                        (route) => false,
+                      );
+                    }
+                  },
+                  child: const Text('Logout'),
+                ),
+              ],
+            );
+          }
+
+          class PageLayout extends StatelessWidget {
+            final String title;
+            final List<Widget> children;
+            const PageLayout({super.key, required this.title, required this.children});
+
+            @override
+            Widget build(BuildContext context) {
+              return ListView(
+                padding: const EdgeInsets.all(18),
+                children: [
+                  Text(title, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: green)),
+                  const SizedBox(height: 14),
+                  ...children.map((w) => Padding(padding: const EdgeInsets.only(bottom: 12), child: w)),
+                ],
+              );
+            }
+          }
+
+          Future<void> openWhatsApp(String message) async {
+            final uri = Uri.parse('https://wa.me/$adminPhone?text=${Uri.encodeComponent(message)}');
+            await launchUrl(uri, mode: LaunchMode.externalApplication);
+          }
+          EOF
+
+      - name: Build APK
+        run: |
+          flutter pub get
+          flutter build apk --release
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Online-Business-Platform-BD-APK
+          path: build/app/outputs/flutter-apk/app-release.apk
