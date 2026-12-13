@@ -458,30 +458,32 @@ jobs:
               ],
             );
           }
+class TravelTab extends StatelessWidget {
+  const TravelTab({super.key});
 
-          class TravelTab extends StatelessWidget {
-            const TravelTab({super.key});
-            @override
-            Widget build(BuildContext context) => PageLayout(
-              title: 'Travel Services',
-              children: [
-                for (final s in [
-                  'International Flight',
-                  'Domestic Flight',
-                  'বাস ও গাড়ি ভাড়া',
-                  'অ্যাম্বুলেন্স',
-                  'ভ্রমণ টিকিট',
-                ])
-                  Card(
-                    child: ListTile(
-                      leading: const Icon(Icons.flight, color: green),
-                      title: Text(s),
-                      trailing: const Icon(Icons.arrow_forward),
-                      onTap: () => openWhatsApp('আমি $s সম্পর্কে জানতে চাই।'),
-                    ),
-              ],
-            );
-          }
+  @override
+  Widget build(BuildContext context) => PageLayout(
+    title: 'Travel Services',
+    children: [
+      for (final s in [
+        'International Flight',
+        'Domestic Flight',
+        'বাস ও গাড়ি ভাড়া',
+        'অ্যাম্বুলেন্স',
+        'ভ্রমণ টিকিট',
+      ])
+        Card(
+          child: ListTile(
+            leading: const Icon(Icons.flight, color: green),
+            title: Text(s),
+            trailing: const Icon(Icons.arrow_forward),
+            onTap: () => openWhatsApp('আমি $s সম্পর্কে জানতে চাই।'),
+          ),
+        ),
+    ],
+  );
+}
+
 
           class ReferralTab extends StatelessWidget {
             const ReferralTab({super.key});
@@ -556,7 +558,33 @@ jobs:
                   child: const Text('Logout'),
                 ),
               ],
-            );
+      
+class TravelTab extends StatelessWidget {
+  const TravelTab({super.key});
+
+  @override
+  Widget build(BuildContext context) => PageLayout(
+    title: 'Travel Services',
+    children: [
+      for (final s in [
+        'International Flight',
+        'Domestic Flight',
+        'বাস ও গাড়ি ভাড়া',
+        'অ্যাম্বুলেন্স',
+        'ভ্রমণ টিকিট',
+      ])
+        Card(
+          child: ListTile(
+            leading: const Icon(Icons.flight, color: green),
+            title: Text(s),
+            trailing: const Icon(Icons.arrow_forward),
+            onTap: () => openWhatsApp('আমি $s সম্পর্কে জানতে চাই।'),
+          ),
+        ),
+    ],
+  );
+}
+);
           }
 
           class PageLayout extends StatelessWidget {
